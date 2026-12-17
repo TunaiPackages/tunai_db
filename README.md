@@ -168,3 +168,19 @@ between the host and native test runners.
 
 The [foreign-key matrix](docs/FOREIGN_KEY_MATRIX.md) adds 70 populated-database
 cases for relationship changes, integrity, rollback and last-resort recovery.
+
+## Web
+
+On web the database runs as SQLite WASM in a shared worker and is stored in
+IndexedDB (`sqflite_common_ffi_web`). Native platforms keep their file-based
+backends; `lib/src/platform/db_backend.dart` picks one at compile time.
+
+The app must ship the worker and WASM files in its `web/` folder. Generate them
+once, and again after upgrading `sqflite_common_ffi_web`:
+
+```bash
+dart run sqflite_common_ffi_web:setup
+```
+
+Background ownership (`TunaiDBOwnership`) is a no-op on web: there is one
+engine and no background work.

@@ -1,10 +1,8 @@
-import 'dart:io';
 import 'package:synchronized/synchronized.dart';
 import 'model/db_initialization_result.dart';
 import 'package:flutter/foundation.dart';
-import 'package:path_provider/path_provider.dart' as path_provider;
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
-import 'package:path/path.dart' as p;
+import 'package:sqflite_common/sqflite.dart';
+import 'platform/db_backend.dart';
 import 'package:tunai_db/src/model/db_trigger.dart';
 import 'package:tunai_db/src/tunai_db.dart';
 import 'package:tunai_db/src/tunai_db_logger.dart';
@@ -269,37 +267,22 @@ class TunaiDBInitializer {
   }) async {
     try {
       String dbName = '${_dbName}_$uniqueKey.db';
-      bool useFFI = Platform.isWindows || Platform.isAndroid;
       _logRecovery(
-          'schema_initialization: resolving_path; platform=${Platform.operatingSystem}; ffi=$useFFI');
-      String path;
-
-      if (useFFI) {
+          'schema_initialization: resolving_path; platform=$dbPlatformName; ffi=$dbUsesFfi');
+      final location = await resolveDBLocation(dbName, override: factory);
+      if (location.usesFfi) {
         _logRecovery('schema_initialization: backend_selected; backend=ffi');
-
-        sqfliteFfiInit();
-        databaseFactory = databaseFactoryFfi;
-        final databasePath =
-            await path_provider.getApplicationSupportDirectory();
-        path = p.join(databasePath.path, dbName);
-      } else if (Platform.isIOS || Platform.isMacOS) {
-        final databasePath = await path_provider.getLibraryDirectory();
-        path = p.join(databasePath.path, dbName);
-      } else {
-        final databasePath = await getDatabasesPath();
-        path = p.join(databasePath, dbName);
       }
-
+      final path = location.path;
       _logRecovery('schema_initialization: path_resolved');
-      final selectedFactory =
-          factory ?? (useFFI ? databaseFactoryFfi : databaseFactory);
+      final selectedFactory = location.factory;
       bool databaseExist = await selectedFactory.databaseExists(path);
       _logRecovery(
           'schema_initialization: file_checked; exists=$databaseExist');
 
       if (!databaseExist) {
         try {
-          await Directory(p.dirname(path)).create(recursive: true);
+          await ensureDBDirectory(path);
           _logRecovery('schema_initialization: directory_created');
         } catch (e) {
           _logRecovery(
@@ -341,7 +324,7 @@ class TunaiDBInitializer {
     _stage = 'configuring';
     _logRecovery('schema_initialization: configuration_started');
     try {
-      if (Platform.isIOS || Platform.isMacOS) {
+      if (dbIsApplePlatform) {
         // On iOS/macOS, we need to handle the "not an error" message
         try {
           await database.execute('PRAGMA journal_mode=WAL;');
